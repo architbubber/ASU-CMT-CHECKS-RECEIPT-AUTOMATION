@@ -7,6 +7,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox
 
 from create_checks_receipt_list import createReceiptList, defaultOutput
+from receipt_codex_vision import print_model_status
 
 
 SETTINGS = Path(os.environ.get("CMT_SETTINGS_PATH") or Path(__file__).resolve().with_name("checks_receipt_list_settings.json"))
@@ -96,6 +97,7 @@ def run(root):
 
 
 def main():
+    print_model_status()
     root = tk.Tk()
     root.withdraw()
     root.attributes("-topmost", True)

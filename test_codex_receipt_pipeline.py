@@ -35,10 +35,15 @@ def main(checks):
             results[path.name] = dict(sponsor=payer, total=total, rows=rows, issue=None)
 
         calls = []
+        commands = []
 
         def decoder(pdf):
             def runner(command, **kwargs):
+                commands.append(command)
                 assert command[-1] == "-" and "--output-schema" in command
+                assert command[1:6] == [
+                    "exec", "--model", "gpt-6.2-sol", "-c", 'model_reasoning_effort="low"',
+                ]
                 paths = [Path(command[i + 1]) for i, option in enumerate(command) if option == "--image"]
                 assert paths and all(p.read_bytes().startswith(b"\x89PNG") for p in paths)
                 result = Path(command[command.index("-o") + 1])
@@ -72,6 +77,20 @@ def main(checks):
         assert "Not included in receipt total" in issues[sas.name]
         assert any("do not add up" in issue for issue in issues.values())
         workbook.close()
+        assert len(commands) == 7
+
+        def rejected_model(pdf):
+            def runner(command, **kwargs):
+                commands.append(command)
+                return SimpleNamespace(returncode=1)
+            return decode_receipt(pdf, runner=runner, cli="test-codex")
+
+        _, rows, review = createReceiptList(folder, overwrite=True, visionDecoder=rejected_model)
+        assert (rows, review, len(commands)) == (0, 4, 11)
+        workbook = load_workbook(output)
+        assert all("No fallback model was used" in row[3]
+                   for row in list(workbook["Manual Review"].values)[1:])
+        workbook.close()
 
         def offline(_pdf):
             raise OSError("Codex unavailable")
@@ -81,7 +100,7 @@ def main(checks):
         workbook = load_workbook(output)
         assert workbook.active["J3"].value == 0 and workbook["Manual Review"].max_row == 5
         workbook.close()
-    print("Pass: valid checks, SASM failure, bad split, later-check continuation, offline output, and Deposit ID.")
+    print("Pass: pinned Codex flags, no model fallback, review output, split validation, and Deposit ID.")
 
 
 if __name__ == "__main__":

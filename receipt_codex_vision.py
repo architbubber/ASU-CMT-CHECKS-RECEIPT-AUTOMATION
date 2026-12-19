@@ -1,9 +1,48 @@
 """Render each check packet and ask Codex to interpret its page images."""
 import json
+import os
+import re
 import shutil
 import subprocess
 import tempfile
 from pathlib import Path
+
+
+# Versioned with the app's GitHub runtime release; never written to Codex config.
+CODEX_MODEL = "gpt-6.2-sol"
+CODEX_REASONING_EFFORT = "low"
+
+
+def configured_user_model():
+    """Report the CLI user config, not a desktop session's model picker."""
+    try:
+        import tomllib
+    except ImportError:
+        try:
+            import tomli as tomllib
+        except ImportError:
+            return "unavailable (TOML reader not installed)"
+
+    try:
+        codex_home = os.environ.get("CODEX_HOME")
+        folder = Path(codex_home).expanduser() if codex_home else Path.home() / ".codex"
+        with (folder / "config.toml").open("rb") as stream:
+            model = tomllib.load(stream).get("model")
+    except FileNotFoundError:
+        return "not set (Codex default)"
+    except (OSError, RuntimeError, ValueError):
+        return "unavailable (could not read Codex config)"
+    if model is None:
+        return "not set (Codex default)"
+    # Print only a safe model identifier; never dump config values or errors.
+    if not isinstance(model, str) or not re.fullmatch(r"[A-Za-z0-9_.:/-]{1,128}", model):
+        return "unavailable (invalid configured model)"
+    return model
+
+
+def print_model_status():
+    print(f"Codex user config model: {configured_user_model()} | "
+          f"Receipt app model: {CODEX_MODEL} (reasoning: {CODEX_REASONING_EFFORT})", flush=True)
 
 
 def codex_executable():
@@ -70,7 +109,9 @@ def decode_receipt(pdf, *, runner=subprocess.run, cli=None):
         if Path(executable).suffix.lower() in {".cmd", ".bat"}:
             raise ValueError("Use the native Codex executable on Windows, not the npm command wrapper.")
         command = [
-            executable, "exec", "--sandbox", "read-only", "--skip-git-repo-check",
+            executable, "exec", "--model", CODEX_MODEL,
+            "-c", f'model_reasoning_effort="{CODEX_REASONING_EFFORT}"',
+            "--sandbox", "read-only", "--skip-git-repo-check",
             "-C", str(root), "--output-schema", str(schema_path), "-o", str(result_path),
         ]
         for image_path in images:
@@ -82,7 +123,11 @@ def decode_receipt(pdf, *, runner=subprocess.run, cli=None):
         except subprocess.TimeoutExpired as error:
             raise ValueError("Codex image decoding timed out.") from error
         if completed.returncode or not result_path.is_file():
-            raise ValueError("Codex image decoding failed. Check Codex login and CLI access.")
+            raise ValueError(
+                f"Codex image decoding failed with {CODEX_MODEL} ({CODEX_REASONING_EFFORT}). "
+                "Check the CLI version, Codex login, and account/workspace access to this model. "
+                "No fallback model was used."
+            )
         result = json.loads(result_path.read_text(encoding="utf-8"))
         if not isinstance(result, dict) or set(result) != {"sponsor", "total", "rows", "issue"}:
             raise ValueError("Unexpected Codex results.")

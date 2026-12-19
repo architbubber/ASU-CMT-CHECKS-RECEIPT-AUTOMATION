@@ -32,6 +32,22 @@ launcher require distributing a new ZIP. Saved folder preferences are kept at
 the installation root. Financial files are never uploaded by the updater.
 The receipt reader still sends check images to Codex as approved by the user.
 
+## Codex model for receipt processing
+Each receipt-reading call to Codex explicitly requests GPT-6.2 Sol
+(`gpt-6.2-sol`) with `low` reasoning. The settings are defined by
+`CODEX_MODEL` and `CODEX_REASONING_EFFORT` in `receipt_codex_vision.py`.
+To change them for the team, publish that file to main; existing installations
+with auto-update enabled pick up the change on the next successful startup update.
+The app does not edit the user's Codex configuration or change other sessions.
+At startup the console shows the model in the user's CLI config, when set,
+alongside the app's requested model and reasoning effort. The user value does
+not reflect a model selected in a separate desktop session. Reading the user
+value requires Python 3.11+ or the optional `tomli` package on older Python.
+Each user still needs a CLI and account/workspace that can use the pinned model.
+Failed requests remain in Manual Review; the app does not retry with a different
+model. Pinning removes one source of variation but does not guarantee identical
+outputs across runs.
+
 Repository and branch live in update_config.json. Set auto_update to false to
 use the last successful local version without contacting GitHub.
 If the repo is empty, private, unreachable, or lacks valid runtime files,
